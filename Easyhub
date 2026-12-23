@@ -2,24 +2,25 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 
 local autoFarm = false
-local flyHeight = 6
+local flyHeight = 5
 local lockedTarget = nil
 local tweenedTarget = nil
 local tweening = false
 local questActive = false
 
 local function getCombatRemote()
-    local c = player.Character and player.Character:FindFirstChild("Combat")
-    return c and c:FindFirstChild("RemoteEvent")
+    local char = player.Character
+    if not char then return nil end
+    local combat = char:FindFirstChild("Combat")
+    return combat and combat:FindFirstChild("RemoteEvent")
 end
 
 local function getQuestFunc()
-    local r = ReplicatedStorage:FindFirstChild("Remotes")
-    return r and r:FindFirstChild("QuestRequest")
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    return remotes and remotes:FindFirstChild("QuestRequest")
 end
 
 local function equipTool()
@@ -34,29 +35,6 @@ local function equipTool()
         if v:IsA("Tool") then
             pcall(function() hum:EquipTool(v) end)
             break
-        end
-    end
-end
-
-local function boostHitbox()
-    local char = player.Character
-    if not char then return end
-    for _, v in ipairs(char:GetDescendants()) do
-        if v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" and v.Name ~= "Head" then
-            pcall(function()
-                v.Size = Vector3.new(45, 45, 45)
-                v.CanCollide = false
-            end)
-        end
-        if v:IsA("Tool") then
-            for _, p in ipairs(v:GetDescendants()) do
-                if p:IsA("BasePart") then
-                    pcall(function()
-                        p.Size = Vector3.new(45, 45, 45)
-                        p.CanCollide = false
-                    end)
-                end
-            end
         end
     end
 end
@@ -87,7 +65,10 @@ local function getClosestEnemy()
             if obj ~= char and obj.Humanoid.Health > 0 then
                 local isPlayer = false
                 for _, p in ipairs(pl) do
-                    if p.Character == obj then isPlayer = true break end
+                    if p.Character == obj then
+                        isPlayer = true
+                        break
+                    end
                 end
                 if not isPlayer then
                     local dist = (hrp.Position - obj.HumanoidRootPart.Position).Magnitude
@@ -116,10 +97,15 @@ local function tweenTo(target)
     tweening = true
     local pos = thrp.Position + Vector3.new(0, flyHeight, 0)
     local dist = (hrp.Position - pos).Magnitude
-    if dist < 2 then tweening = false return end
+    if dist < 2 then
+        tweening = false
+        return
+    end
     local tw = TweenService:Create(hrp, TweenInfo.new(dist / 200, Enum.EasingStyle.Linear), {CFrame = CFrame.new(pos)})
     tw:Play()
-    tw.Completed:Connect(function() tweening = false end)
+    tw.Completed:Connect(function()
+        tweening = false
+    end)
 end
 
 RunService.Heartbeat:Connect(function()
@@ -131,9 +117,6 @@ RunService.Heartbeat:Connect(function()
         for _, m in ipairs({"CM1", "CM2", "CM3", "CM4"}) do
             pcall(function() remote:FireServer(m, 2) end)
         end
-    end
-    if autoFarm then
-        boostHitbox()
     end
     if autoFarm and lockedTarget and isAlive(lockedTarget) and not tweening then
         local hrp = char:FindFirstChild("HumanoidRootPart")
@@ -179,7 +162,7 @@ local old = pg:FindFirstChild("EasyHub")
 if old then old:Destroy() end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "Easy Hub - Project Remastered"
+gui.Name = "EasyHub"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 9999
@@ -278,4 +261,4 @@ titleBar.InputChanged:Connect(function(input)
     end
 end)
 
-print("Easy Hub - Project Remastered loaded")
+print("EasyHub loaded")

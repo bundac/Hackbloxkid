@@ -14,11 +14,11 @@ local combatRemote = nil
 local questFunc = nil
 local autoFarm = false
 local attackParam = 2
-local hitboxSize = 15
+local hitboxSize = 28
 local moves = {"CM1", "CM2", "CM3", "CM4"}
 local questActive = false
 
-local flyHeight = 7
+local flyHeight = 12
 local flySpeed = 200
 local lockedTarget = nil
 local tweenedTarget = nil
@@ -235,7 +235,7 @@ local function buildGUI()
     ScreenGui.DisplayOrder = 999999
     ScreenGui.Parent = pg
 
-    -- Nút nổi để mở/ẩn GUI (đảm bảo luôn thấy trên mobile)
+    -- Nút nổi để mở/ẩn GUI
     local FloatBtn = Instance.new("TextButton")
     FloatBtn.Size = UDim2.new(0, 44, 0, 44)
     FloatBtn.Position = UDim2.new(0, 12, 0, 12)
@@ -255,7 +255,7 @@ local function buildGUI()
     fStroke.Thickness = 1
     fStroke.Parent = FloatBtn
 
-    -- Main Frame kích thước gọn cho mobile
+    -- Main Frame
     local MainFrame = Instance.new("Frame")
     MainFrame.Size = UDim2.new(0, 420, 0, 280)
     MainFrame.Position = UDim2.new(0.5, -210, 0.5, -140)
@@ -291,7 +291,7 @@ local function buildGUI()
     TitleLabel.Size = UDim2.new(1, -70, 1, 0)
     TitleLabel.Position = UDim2.new(0, 12, 0, 0)
     TitleLabel.BackgroundTransparency = 1
-    TitleLabel.Text = "redz hub : Project Remastered"
+    TitleLabel.Text = "EasyHub - Project Remastered"
     TitleLabel.TextColor3 = Color3.fromRGB(220, 220, 225)
     TitleLabel.Font = Enum.Font.GothamMedium
     TitleLabel.TextSize = 11
@@ -382,7 +382,7 @@ local function buildGUI()
         return box
     end
 
-    -- Paragraph (giống mẫu)
+    -- Paragraph
     local Para = makeBox(42)
     local PTitle = Instance.new("TextLabel")
     PTitle.Size = UDim2.new(1, -12, 0, 16)
@@ -406,7 +406,7 @@ local function buildGUI()
     PSub.TextXAlignment = Enum.TextXAlignment.Left
     PSub.Parent = Para
 
-    -- Button: Refresh Remotes
+    -- Button
     local Btn = makeBox(30)
     local BtnText = Instance.new("TextLabel")
     BtnText.Size = UDim2.new(1, -24, 1, 0)
@@ -444,7 +444,7 @@ local function buildGUI()
         enlargeHitbox()
     end)
 
-    -- Invisible Toggle (giống mẫu, khóa ON)
+    -- Invisible Toggle
     local InvisTog = makeBox(30)
     local ITText = Instance.new("TextLabel")
     ITText.Size = UDim2.new(1, -50, 1, 0)
@@ -597,13 +597,11 @@ local function buildGUI()
     SVal.Font = Enum.Font.Gotham
     SVal.TextSize = 10
     SVal.TextXAlignment = Enum.TextXAlignment.Right
-    SVal.
-    TextXAlignment = Enum.TextXAlignment.Right
     SVal.Parent = SliderBox
 
     local STrack = Instance.new("Frame")
     STrack.Size = UDim2.new(1, -16, 0, 5)
-    STrack.Position = UDim2.new(0, 8, 0, 26)
+        STrack.Position = UDim2.new(0, 8, 0, 26)
     STrack.BackgroundColor3 = Color3.fromRGB(45, 45, 52)
     STrack.BorderSizePixel = 0
     STrack.Parent = SliderBox
@@ -669,7 +667,7 @@ local function buildGUI()
         end
     end)
 
-    -- Player List (hiển thị trạng thái)
+    -- Player List
     local PList = makeBox(32)
     local PLTitle = Instance.new("TextLabel")
     PLTitle.Size = UDim2.new(1, -90, 1, 0)
@@ -709,7 +707,7 @@ local function buildGUI()
         end
     end)
 
-    -- Sidebar Tabs: Main / Misc / Trolls
+    -- Sidebar Tabs
     local tabNames = {"Main", "Misc", "Trolls"}
     for i, name in ipairs(tabNames) do
         local tb = Instance.new("TextButton")
@@ -729,7 +727,7 @@ local function buildGUI()
         tc.Parent = tb
     end
 
-    -- Kéo thả cửa sổ
+    -- Kéo thả
     local drag = false
     local dragStart = nil
     local startPos = nil

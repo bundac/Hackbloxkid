@@ -10,20 +10,20 @@ local hitboxSize = 14
 local lockedTarget = nil
 local tweenedTarget = nil
 local tweening = false
-local currentTargetName = "monkey"
-local currentTable = "JungleQuest"
+local currentTargetName = "bandit"
+local currentTable = "BanditQuest1"
+local currentNumber = 1
 local farTweening = false
 local farTweenedPos = nil
 local lastHitboxTime = 0
 local lastIslandScan = 0
 local islandPos = nil
-local gorillaMode = false
 local lastQuestSent = 0
 
 local islandKeywords = {
+    bandit = {"bandit", "quest", "island"},
     monkey = {"jungle", "monkey", "gorilla", "quest", "island"},
     gorilla = {"jungle", "gorilla", "monkey", "quest", "island"},
-    bandit = {"bandit", "quest", "island"},
     desert = {"desert", "quest", "island"},
     snow = {"snow", "quest", "island"},
 }
@@ -50,7 +50,17 @@ local function getPlayerLevel()
             end
         end
     end
-    return 0
+    return 1
+end
+
+local function getQuestConfigByLevel(lv)
+    if lv < 10 then
+        return 1, "BanditQuest1", "bandit"
+    elseif lv < 15 then
+        return 1, "JungleQuest", "monkey"
+    else
+        return 2, "JungleQuest", "gorilla"
+    end
 end
 
 local function readMissionUI()
@@ -315,47 +325,30 @@ task.spawn(function()
             local mission = readMissionUI()
             local now = os.clock()
 
-            if not gorillaMode and lv >= 15 then
-                gorillaMode = true
-                lockedTarget = nil
-                tweenedTarget = nil
-                tweening = false
-                sendStartQuest(2, "JungleQuest")
-            end
+            local wantNumber, wantTable, wantTarget = getQuestConfigByLevel(lv)
+            currentNumber = wantNumber
+            currentTable = wantTable
+            currentTargetName = wantTarget
 
-            if mission and mission.active then
-                if mission.target == "monkey" and mission.cur and mission.req and mission.cur >= mission.req and not gorillaMode then
-                    gorillaMode = true
+            local missionMatches = mission and mission.active
+                and mission.target == wantTarget
+                and mission.table == wantTable
+
+            if missionMatches then
+                if mission.cur and mission.req and mission.cur >= mission.req then
                     lockedTarget = nil
                     tweenedTarget = nil
                     tweening = false
-                    sendStartQuest(2, "JungleQuest")
-                elseif mission.target == "gorilla" then
-                    gorillaMode = true
-                end
-            end
-
-            if gorillaMode then
-                currentTargetName = "gorilla"
-                currentTable = "JungleQuest"
-                if not (mission and mission.active and mission.target == "gorilla") then
                     if now - lastQuestSent >= 2 then
-                        lockedTarget = nil
-                        tweenedTarget = nil
-                        tweening = false
-                        sendStartQuest(2, "JungleQuest")
+                        sendStartQuest(wantNumber, wantTable)
                     end
                 end
             else
-                if mission and mission.active then
-                    currentTargetName = mission.target
-                    currentTable = mission.table
-                else
-                    currentTargetName = "monkey"
-                    currentTable = "JungleQuest"
-                    if now - lastQuestSent >= 2 then
-                        sendStartQuest(1, "JungleQuest")
-                    end
+                lockedTarget = nil
+                tweenedTarget = nil
+                tweening = false
+                if now - lastQuestSent >= 2 then
+                    sendStartQuest(wantNumber, wantTable)
                 end
             end
 
@@ -387,7 +380,6 @@ task.spawn(function()
             farTweening = false
             farTweenedPos = nil
             islandPos = nil
-            gorillaMode = false
         end
         task.wait(0.25)
     end
@@ -470,15 +462,13 @@ btn.MouseButton1Click:Connect(function()
     if autoFarm then
         btn.Text = "Auto Farm: ON"
         btn.BackgroundColor3 = Color3.fromRGB(0, 150, 80)
-        gorillaMode = false
         lastQuestSent = 0
+        lockedTarget = nil
+        tweenedTarget = nil
+        tweening = false
         local lv = getPlayerLevel()
-        if lv >= 15 then
-            gorillaMode = true
-            sendStartQuest(2, "JungleQuest")
-        else
-            sendStartQuest(1, "JungleQuest")
-        end
+        local num, tbl = getQuestConfigByLevel(lv)
+        sendStartQuest(num, tbl)
     else
         btn.Text = "Auto Farm: OFF"
         btn.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
@@ -488,7 +478,6 @@ btn.MouseButton1Click:Connect(function()
         farTweening = false
         farTweenedPos = nil
         islandPos = nil
-        gorillaMode = false
     end
 end)
 

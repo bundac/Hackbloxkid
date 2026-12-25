@@ -11,22 +11,14 @@ local lockedTarget = nil
 local tweenedTarget = nil
 local tweening = false
 local currentTargetName = "bandit"
-local currentTable = "BanditQuest1"
-local currentNumber = 1
-local farTweening = false
-local farTweenedPos = nil
-local lastHitboxTime = 0
-local lastIslandScan = 0
-local islandPos = nil
 local lastQuestSent = 0
-
-local islandKeywords = {
-    bandit = {"bandit", "quest", "island"},
-    monkey = {"jungle", "monkey", "gorilla", "quest", "island"},
-    gorilla = {"jungle", "gorilla", "monkey", "quest", "island"},
-    desert = {"desert", "quest", "island"},
-    snow = {"snow", "quest", "island"},
-}
+local lastHitboxTime = 0
+local statToggle = true
+local lastStatTime = 0
+local statFlip = false
+local lastQuestTarget = ""
+local bobbyAlive = false
+local lastBobbyCheck = 0
 
 local function getPlayerLevel()
     local stats = player:FindFirstChild("leaderstats")
@@ -53,13 +45,77 @@ local function getPlayerLevel()
     return 1
 end
 
-local function getQuestConfigByLevel(lv)
-    if lv < 10 then
-        return 1, "BanditQuest1", "bandit"
-    elseif lv < 15 then
+local function getStatValues()
+    local melee = 0
+    local defense = 0
+    local foundMelee = false
+    local foundDefense = false
+    local stats = player:FindFirstChild("leaderstats")
+    if stats then
+        local m = stats:FindFirstChild("Melee") or stats:FindFirstChild("Combat") or stats:FindFirstChild("Fighting")
+        local d = stats:FindFirstChild("Defense") or stats:FindFirstChild("Phòng thủ")
+        if m and tonumber(m.Value) then melee = tonumber(m.Value) foundMelee = true end
+        if d and tonumber(d.Value) then defense = tonumber(d.Value) foundDefense = true end
+    end
+    local roots = {player:FindFirstChild("PlayerGui"), game:FindFirstChild("CoreGui")}
+    for _, root in ipairs(roots) do
+        if root then
+            for _, obj in ipairs(root:GetDescendants()) do
+                if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+                    local t = (obj.Text or ""):lower()
+                    local num = t:match("cấp%s*(%d+)") or t:match("(%d+)")
+                    if num then
+                        local n = tonumber(num)
+                        if (t:find("chiến đấu cận chiến") or t:find("melee") or t:find("combat")) and not foundMelee then
+                            melee = n
+                            foundMelee = true
+                        end
+                        if (t:find("phòng thủ") or t:find("defense")) and not foundDefense then
+                            defense = n
+                            foundDefense = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return melee, defense
+end
+
+local function checkBobbyAlive()
+    local ok, res = pcall(function()
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if obj:IsA("Model") and obj:FindFirstChild("Humanoid") and obj.Humanoid.Health > 0 then
+                if obj.Name:lower():find("bobby") then
+                    return true
+                end
+            end
+        end
+        return false
+    end)
+    if ok then return res end
+    return false
+end
+
+local function getQuestConfigByLevel(lv, hasBobby)
+    if lv >= 60 then
+        return 1, "DesertQuest", "desert"
+    elseif lv >= 55 then
+        if hasBobby then
+            return 3, "BuggyQuest1", "bobby"
+        else
+            return 2, "BuggyQuest1", "brutes"
+        end
+    elseif lv >= 40 then
+        return 2, "BuggyQuest1", "brutes"
+    elseif lv >= 30 then
+        return 1, "BuggyQuest1", "pirate"
+    elseif lv >= 15 then
+        return 2, "JungleQuest", "gorilla"
+    elseif lv >= 10 then
         return 1, "JungleQuest", "monkey"
     else
-        return 2, "JungleQuest", "gorilla"
+        return 1, "BanditQuest1", "bandit"
     end
 end
 
@@ -75,28 +131,27 @@ local function readMissionUI()
                         local cur, req = t:match("(%d+)%s*/%s*(%d+)")
                         if cur and req then
                             local target = nil
-                            local tableName = nil
-                            if lower:find("gorilla") then
+                            if lower:find("desert") then
+                                target = "desert"
+                            elseif lower:find("bobby") then
+                                target = "bobby"
+                            elseif lower:find("brute") then
+                                target = "brutes"
+                            elseif lower:find("pirate") or lower:find("cướp biển") then
+                                target = "pirate"
+                            elseif lower:find("gorilla") then
                                 target = "gorilla"
-                                tableName = "JungleQuest"
-                            elseif lower:find("monkey") then
+                            elseif lower:find("monkey") or lower:find("khỉ") then
                                 target = "monkey"
-                                tableName = "JungleQuest"
                             elseif lower:find("bandit") then
                                 target = "bandit"
-                                tableName = "BanditQuest1"
-                            elseif lower:find("desert") then
-                                target = "desert"
-                                tableName = "DesertQuest"
                             elseif lower:find("snow") then
                                 target = "snow"
-                                tableName = "SnowQuest"
                             end
                             if target then
                                 return {
                                     active = true,
                                     target = target,
-                                    table = tableName,
                                     cur = tonumber(cur),
                                     req = tonumber(req),
                                 }
@@ -113,6 +168,11 @@ end
 local function getQuestFunc()
     local r = ReplicatedStorage:FindFirstChild("Remotes")
     return r and r:FindFirstChild("QuestRequest")
+end
+
+local function getStatFunc()
+    local r = ReplicatedStorage:FindFirstChild("Remotes")
+    return r and r:FindFirstChild("RequestAddStat")
 end
 
 local function getCombatRemote()
@@ -166,16 +226,41 @@ local function sendStartQuest(number, tableName)
     end)
 end
 
+local function sendAddStat(statName)
+    local sf = getStatFunc()
+    if not sf then return end
+    pcall(function()
+        sf:FireServer(statName, 1)
+    end)
+end
+
 local function isBoss(mob)
     local name = mob.Name:lower()
+    if name:find("bobby") or name:find("desert") then
+        return false
+    end
     if name:find("boss") or name:find("chief") or name:find("king") or name:find("elite") then
         return true
     end
     local hum = mob:FindFirstChild("Humanoid")
-    if hum and hum.MaxHealth >= 800 then
+    if hum and hum.MaxHealth >= 15000 then
         return true
     end
     return false
+end
+
+local function matchesTarget(nameLower, target)
+    if target == "brutes" then
+        return nameLower:find("brute") ~= nil
+    elseif target == "pirate" then
+        return nameLower:find("pirate") ~= nil
+    elseif target == "bobby" then
+        return nameLower:find("bobby") ~= nil
+    elseif target == "desert" then
+        return nameLower:find("desert") ~= nil and (nameLower:find("bandit") ~= nil or nameLower:find("desert bandit") ~= nil or nameLower == "desert bandit")
+    else
+        return nameLower:find(target) ~= nil
+    end
 end
 
 local function getClosestEnemy()
@@ -186,7 +271,7 @@ local function getClosestEnemy()
     local closest, minDist = nil, math.huge
     local pl = Players:GetPlayers()
     for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("Model") and obj:FindFirstChild("Humanoid") and obj:FindFirstChild("HumanoidRootPart") then
+        if obj:IsA("Model") and not obj:GetAttribute("IsBoat") and obj:FindFirstChild("Humanoid") and obj:FindFirstChild("HumanoidRootPart") then
             if obj ~= char and obj.Humanoid.Health > 0 then
                 local isPlayer = false
                 for _, p in ipairs(pl) do
@@ -195,9 +280,9 @@ local function getClosestEnemy()
                         break
                     end
                 end
-                if not isPlayer and obj.Name:lower():find(currentTargetName) and not isBoss(obj) then
+                if not isPlayer and matchesTarget(obj.Name:lower(), currentTargetName) and not isBoss(obj) then
                     local dist = (hrp.Position - obj.HumanoidRootPart.Position).Magnitude
-                    if dist < minDist then
+                    if dist < 3000 and dist < minDist then
                         minDist = dist
                         closest = obj
                     end
@@ -212,58 +297,8 @@ local function isAlive(t)
     return t and t.Parent and t:FindFirstChild("Humanoid") and t.Humanoid.Health > 0
 end
 
-local function findIslandPos()
-    local char = player.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return nil end
-    local keywords = islandKeywords[currentTargetName] or {currentTargetName, "quest", "island"}
-    local bestPos, bestDist = nil, math.huge
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("Model") or obj:IsA("BasePart") then
-            local n = obj.Name:lower()
-            local match = false
-            for _, kw in ipairs(keywords) do
-                if n:find(kw) then
-                    match = true
-                    break
-                end
-            end
-            if match then
-                if obj:IsA("Model") and isBoss(obj) then
-                else
-                    local p = obj:IsA("BasePart") and obj or (obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj:FindFirstChildWhichIsA("BasePart"))
-                    if p then
-                        local dist = (hrp.Position - p.Position).Magnitude
-                        if dist < bestDist then
-                            bestDist = dist
-                            bestPos = p.Position
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return bestPos, bestDist
-end
-
-local function tweenToPos(pos, speed)
-    if not pos or tweening or farTweening then return end
-    local char = player.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    local dist = (hrp.Position - pos).Magnitude
-    if dist < 5 then return end
-    farTweening = true
-    farTweenedPos = pos
-    local tw = TweenService:Create(hrp, TweenInfo.new(dist / (speed or 600), Enum.EasingStyle.Linear), {CFrame = CFrame.new(pos)})
-    tw:Play()
-    tw.Completed:Connect(function()
-        farTweening = false
-    end)
-end
-
 local function tweenTo(target)
-    if not target or tweening or farTweening or target == tweenedTarget then return end
+    if not target or tweening or target == tweenedTarget then return end
     local char = player.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local thrp = target:FindFirstChild("HumanoidRootPart")
@@ -287,55 +322,74 @@ local attackMoves = {"CM1", "CM2", "CM3", "CM4"}
 local attackIndex = 1
 
 RunService.Heartbeat:Connect(function()
-    local char = player.Character
-    if not char then return end
-    equipCombatOnly()
-    local remote = getCombatRemote()
-    if remote then
-        local move = attackMoves[attackIndex]
-        pcall(function()
-            remote:FireServer(move, 2)
-            remote:FireServer(move, 4)
-        end)
-        attackIndex = attackIndex + 1
-        if attackIndex > #attackMoves then
-            attackIndex = 1
-        end
-    end
-    if autoFarm then
-        enlargeWeaponHitbox()
-    end
-    if autoFarm and lockedTarget and isAlive(lockedTarget) and not tweening and not farTweening then
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        local thrp = lockedTarget:FindFirstChild("HumanoidRootPart")
-        if hrp and thrp then
-            local targetPos = thrp.Position + Vector3.new(0, flyHeight, 0)
+    pcall(function()
+        local char = player.Character
+        if not char then return end
+        equipCombatOnly()
+        local remote = getCombatRemote()
+        if remote then
+            local move = attackMoves[attackIndex]
             pcall(function()
-                hrp.CFrame = CFrame.lookAt(targetPos, thrp.Position)
-                hrp.Velocity = Vector3.zero
+                remote:FireServer(move, 2)
+                remote:FireServer(move, 4)
             end)
+            attackIndex = attackIndex + 1
+            if attackIndex > #attackMoves then
+                attackIndex = 1
+            end
         end
-    end
+        if autoFarm then
+            enlargeWeaponHitbox()
+        end
+        if autoFarm and lockedTarget and isAlive(lockedTarget) and not tweening then
+            local hrp = char:FindFirstChild("HumanoidRootPart")
+            local thrp = lockedTarget:FindFirstChild("HumanoidRootPart")
+            if hrp and thrp then
+                local targetPos = thrp.Position + Vector3.new(0, flyHeight, 0)
+                pcall(function()
+                    hrp.CFrame = CFrame.lookAt(targetPos, thrp.Position)
+                    hrp.Velocity = Vector3.zero
+                end)
+            end
+        end
+    end)
 end)
 
 task.spawn(function()
     while true do
-        if autoFarm then
-            local lv = getPlayerLevel()
-            local mission = readMissionUI()
-            local now = os.clock()
+        pcall(function()
+            if autoFarm then
+                local now = os.clock()
+                local lv = getPlayerLevel()
 
-            local wantNumber, wantTable, wantTarget = getQuestConfigByLevel(lv)
-            currentNumber = wantNumber
-            currentTable = wantTable
-            currentTargetName = wantTarget
+                if now - lastBobbyCheck >= 1 then
+                    lastBobbyCheck = now
+                    bobbyAlive = checkBobbyAlive()
+                end
 
-            local missionMatches = mission and mission.active
-                and mission.target == wantTarget
-                and mission.table == wantTable
+                local mission = readMissionUI()
+                local wantNumber, wantTable, wantTarget = getQuestConfigByLevel(lv, bobbyAlive)
+                currentTargetName = wantTarget
 
-            if missionMatches then
-                if mission.cur and mission.req and mission.cur >= mission.req then
+                if lastQuestTarget ~= wantTarget then
+                    lastQuestTarget = wantTarget
+                    lockedTarget = nil
+                    tweenedTarget = nil
+                    tweening = false
+                end
+
+                local missionMatches = mission and mission.active and mission.target == wantTarget
+
+                if missionMatches then
+                    if mission.cur and mission.req and mission.cur >= mission.req then
+                        lockedTarget = nil
+                        tweenedTarget = nil
+                        tweening = false
+                        if now - lastQuestSent >= 2 then
+                            sendStartQuest(wantNumber, wantTable)
+                        end
+                    end
+                else
                     lockedTarget = nil
                     tweenedTarget = nil
                     tweening = false
@@ -343,45 +397,48 @@ task.spawn(function()
                         sendStartQuest(wantNumber, wantTable)
                     end
                 end
+
+                if not isAlive(lockedTarget) or isBoss(lockedTarget) or not matchesTarget(lockedTarget.Name:lower(), wantTarget) then
+                    lockedTarget = getClosestEnemy()
+                    tweenedTarget = nil
+                    tweening = false
+                end
+
+                if isAlive(lockedTarget) then
+                    tweenTo(lockedTarget)
+                end
             else
                 lockedTarget = nil
                 tweenedTarget = nil
                 tweening = false
-                if now - lastQuestSent >= 2 then
-                    sendStartQuest(wantNumber, wantTable)
-                end
+                lastQuestTarget = ""
+                bobbyAlive = false
             end
+        end)
+        task.wait(0.25)
+    end
+end)
 
-            if not isAlive(lockedTarget) or isBoss(lockedTarget) then
-                lockedTarget = getClosestEnemy()
-                tweenedTarget = nil
-                tweening = false
-            end
-
-            if isAlive(lockedTarget) then
-                tweenTo(lockedTarget)
-            else
-                if now - lastIslandScan > 2 then
-                    lastIslandScan = now
-                    islandPos = findIslandPos()
-                end
-                if islandPos then
-                    local char = player.Character
-                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                    if hrp and (hrp.Position - islandPos).Magnitude > 50 then
-                        tweenToPos(islandPos + Vector3.new(0, 12, 0), 700)
+task.spawn(function()
+    while true do
+        if statToggle then
+            pcall(function()
+                local now = os.clock()
+                if now - lastStatTime >= 0.2 then
+                    lastStatTime = now
+                    local melee, defense = getStatValues()
+                    if melee < defense then
+                        sendAddStat("Melee")
+                    elseif defense < melee then
+                        sendAddStat("Defense")
+                    else
+                        statFlip = not statFlip
+                        sendAddStat(statFlip and "Melee" or "Defense")
                     end
                 end
-            end
-        else
-            lockedTarget = nil
-            tweenedTarget = nil
-            tweening = false
-            farTweening = false
-            farTweenedPos = nil
-            islandPos = nil
+            end)
         end
-        task.wait(0.25)
+        task.wait(0.05)
     end
 end)
 
@@ -389,9 +446,6 @@ player.CharacterAdded:Connect(function()
     lockedTarget = nil
     tweenedTarget = nil
     tweening = false
-    farTweening = false
-    farTweenedPos = nil
-    islandPos = nil
 end)
 
 local pg = player:WaitForChild("PlayerGui")
@@ -406,8 +460,8 @@ gui.DisplayOrder = 9999
 gui.Parent = pg
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 220, 0, 90)
-frame.Position = UDim2.new(0.5, -110, 0.5, -45)
+frame.Size = UDim2.new(0, 220, 0, 130)
+frame.Position = UDim2.new(0.5, -110, 0.5, -65)
 frame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
 frame.BorderSizePixel = 0
 frame.Parent = gui
@@ -444,7 +498,7 @@ title.Parent = titleBar
 
 local btn = Instance.new("TextButton")
 btn.Size = UDim2.new(1, -20, 0, 36)
-btn.Position = UDim2.new(0, 10, 0, 38)
+btn.Position = UDim2.new(0, 10, 0, 36)
 btn.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
 btn.BorderSizePixel = 0
 btn.Text = "Auto Farm: OFF"
@@ -457,6 +511,21 @@ local bCorner = Instance.new("UICorner")
 bCorner.CornerRadius = UDim.new(0, 6)
 bCorner.Parent = btn
 
+local btnStat = Instance.new("TextButton")
+btnStat.Size = UDim2.new(1, -20, 0, 30)
+btnStat.Position = UDim2.new(0, 10, 0, 82)
+btnStat.BackgroundColor3 = Color3.fromRGB(0, 130, 70)
+btnStat.BorderSizePixel = 0
+btnStat.Text = "Auto Stat (Melee+Def): ON"
+btnStat.TextColor3 = Color3.fromRGB(255, 255, 255)
+btnStat.Font = Enum.Font.GothamMedium
+btnStat.TextSize = 11
+btnStat.Parent = frame
+
+local bsCorner = Instance.new("UICorner")
+bsCorner.CornerRadius = UDim.new(0, 6)
+bsCorner.Parent = btnStat
+
 btn.MouseButton1Click:Connect(function()
     autoFarm = not autoFarm
     if autoFarm then
@@ -466,8 +535,11 @@ btn.MouseButton1Click:Connect(function()
         lockedTarget = nil
         tweenedTarget = nil
         tweening = false
+        lastQuestTarget = ""
+        bobbyAlive = checkBobbyAlive()
+        lastBobbyCheck = os.clock()
         local lv = getPlayerLevel()
-        local num, tbl = getQuestConfigByLevel(lv)
+        local num, tbl = getQuestConfigByLevel(lv, bobbyAlive)
         sendStartQuest(num, tbl)
     else
         btn.Text = "Auto Farm: OFF"
@@ -475,10 +547,14 @@ btn.MouseButton1Click:Connect(function()
         lockedTarget = nil
         tweenedTarget = nil
         tweening = false
-        farTweening = false
-        farTweenedPos = nil
-        islandPos = nil
+        lastQuestTarget = ""
     end
+end)
+
+btnStat.MouseButton1Click:Connect(function()
+    statToggle = not statToggle
+    btnStat.Text = statToggle and "Auto Stat (Melee+Def): ON" or "Auto Stat (Melee+Def): OFF"
+    btnStat.BackgroundColor3 = statToggle and Color3.fromRGB(0, 130, 70) or Color3.fromRGB(40, 40, 50)
 end)
 
 local dragging = false
